@@ -47,6 +47,9 @@ internal sealed class MouseReader : IDisposable
     private int _rawLogBudget = 40;
     private int _requestLogBudget = 3;
     private volatile int _pollSeconds = 60;
+    private DateTime _lastHeartbeatUtc = DateTime.MinValue;
+    private int? _lastStatusByte;
+    private static readonly TimeSpan HeartbeatInterval = TimeSpan.FromMinutes(30);
 
     public int PollSeconds
     {
@@ -255,15 +258,27 @@ internal sealed class MouseReader : IDisposable
         if (buffer.Length >= 3 && buffer[0] == 0x06 && buffer[1] == 0xFB && buffer[2] is >= 1 and <= 100)
         {
             int level = buffer[2];
-            bool changed;
+            int? statusByte = buffer.Length >= 4 ? buffer[3] : null;   // Bedeutung noch unklar (00 / 01 = voll?)
+            bool changed, statusChanged, heartbeat;
             lock (_sync)
             {
+                var now = DateTime.UtcNow;
                 changed = _battery != level;
+                statusChanged = _lastStatusByte != null && _lastStatusByte != statusByte;
+                heartbeat = now - _lastHeartbeatUtc >= HeartbeatInterval;
+                if (changed || statusChanged || heartbeat)
+                    _lastHeartbeatUtc = now;
                 _battery = level;
-                _lastReportUtc = DateTime.UtcNow;
+                _lastStatusByte = statusByte;
+                _lastReportUtc = now;
             }
+            string raw = Hex(buffer, 8);
             if (changed)
-                Log.Write($"Akkustand: {level} %");
+                Log.Write($"Akkustand: {level} %  (Roh: {raw})");
+            else if (statusChanged)
+                Log.Write($"Statusbyte geändert: {level} %  (Roh: {raw})");
+            else if (heartbeat)
+                Log.Write($"Stand: {level} %  (Roh: {raw})");
         }
     }
 

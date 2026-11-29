@@ -8,7 +8,8 @@ internal readonly record struct MouseSnapshot(
     bool ReceiverPresent,   // 2,4-GHz-Empfänger steckt
     bool CablePresent,      // Maus hängt per USB-Kabel am PC (= lädt)
     int? Battery,           // zuletzt gemeldeter Akkustand in %
-    DateTime? LastReportUtc // Zeitpunkt der letzten Akkumeldung
+    DateTime? LastReportUtc, // Zeitpunkt der letzten Akkumeldung
+    int? StatusByte          // 4. Byte der Meldung: 01 = Maus meldet "voll geladen"
 );
 
 /// <summary>
@@ -62,7 +63,7 @@ internal sealed class MouseReader : IDisposable
         get
         {
             lock (_sync)
-                return new MouseSnapshot(_receiver, _cable, _battery, _lastReportUtc);
+                return new MouseSnapshot(_receiver, _cable, _battery, _lastReportUtc, _lastStatusByte);
         }
     }
 

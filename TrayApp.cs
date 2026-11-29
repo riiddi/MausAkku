@@ -23,6 +23,10 @@ internal sealed class TrayApp : ApplicationContext
 
     private DateTime? _chargeStartUtc;
     private int? _levelBeforeCharge;
+    private bool _fullNotified;
+
+    // Laut Glorious: von 0 auf 100 % in ca. 2 Stunden -> 1,2 min pro Prozent
+    private const double MinutesPerPercent = 1.2;
     private bool _warned;
     private bool _criticalWarned;
     private string _currentIconName = "";
@@ -127,8 +131,27 @@ internal sealed class TrayApp : ApplicationContext
                 Log.Write("Laden begonnen" + (s.Battery is int b0 ? $" (vorher {b0} %)." : "."));
             }
             icon = "laden";
-            status = $"Lädt seit {Duration(DateTime.UtcNow - _chargeStartUtc.Value)}"
-                     + (_levelBeforeCharge is int before ? $" (vorher {before} %)" : "");
+            var elapsed = DateTime.UtcNow - _chargeStartUtc.Value;
+            int startLevel = _levelBeforeCharge ?? 0;   // unbekannt -> von leer ausgehen
+            var needed = TimeSpan.FromMinutes(Math.Max(10, (100 - startLevel) * MinutesPerPercent));
+
+            if (elapsed >= needed)
+            {
+                status = $"Voraussichtlich voll – kann abgesteckt werden (lädt seit {Duration(elapsed)})";
+                if (!_fullNotified)
+                {
+                    _fullNotified = true;
+                    Log.Write($"Voraussichtlich voll geladen nach {Duration(elapsed)}.");
+                    if (_settings.Notifications)
+                        _tray.ShowBalloonTip(10000, "Maus voll geladen",
+                            "Die Maus ist voraussichtlich voll geladen – du kannst sie jetzt abstecken.", ToolTipIcon.Info);
+                }
+            }
+            else
+            {
+                status = $"Lädt seit {Duration(elapsed)} – voll in ca. {Duration(needed - elapsed)}"
+                         + (_levelBeforeCharge is int before ? $" (vorher {before} %)" : "");
+            }
             _warned = _criticalWarned = false;
         }
         else if (!s.ReceiverPresent)
@@ -139,7 +162,9 @@ internal sealed class TrayApp : ApplicationContext
         else if (fresh && s.Battery is int level)
         {
             icon = LevelIconName(level);
-            status = $"Maus an – Akku {level} %";
+            status = level == 100 && s.StatusByte == 1
+                ? "Maus an – voll geladen (100 %)"
+                : $"Maus an – Akku {level} %";
             CheckLowBattery(level);
         }
         else
@@ -158,6 +183,7 @@ internal sealed class TrayApp : ApplicationContext
             Log.Write($"Laden beendet nach {Duration(DateTime.UtcNow - _chargeStartUtc.Value)}.");
             _chargeStartUtc = null;
             _levelBeforeCharge = null;
+            _fullNotified = false;
         }
 
         _currentStatus = status;
@@ -207,7 +233,7 @@ internal sealed class TrayApp : ApplicationContext
 
     private static string Duration(TimeSpan span)
     {
-        if (span.TotalMinutes < 1) return "unter 1 min";
+        if (span.TotalMinutes < 1) return "1 min";
         if (span.TotalHours < 1) return $"{(int)span.TotalMinutes} min";
         return $"{(int)span.TotalHours} h {span.Minutes:00} min";
     }

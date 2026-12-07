@@ -25,8 +25,12 @@ internal sealed class TrayApp : ApplicationContext
     private int? _levelBeforeCharge;
     private bool _fullNotified;
 
-    // Laut Glorious: von 0 auf 100 % in ca. 2 Stunden -> 1,2 min pro Prozent
-    private const double MinutesPerPercent = 1.2;
+    // Gemessen am 07.12.: 15 % -> 96 % in 2 h 45 min am PC-USB -> ca. 2 min pro Prozent
+    private const double MinutesPerPercent = 2.0;
+
+    // Warnung bei niedrigem Akku alle 30 min wiederholen (falls Windows sie verschluckt hat)
+    private static readonly TimeSpan WarnRepeat = TimeSpan.FromMinutes(30);
+    private DateTime _lastWarnUtc = DateTime.MinValue;
     private bool _warned;
     private bool _criticalWarned;
     private string _currentIconName = "";
@@ -76,6 +80,13 @@ internal sealed class TrayApp : ApplicationContext
             UpdateMenuChecks();
         };
         menu.Items.Add(_notifyItem);
+
+        menu.Items.Add("Testmeldung anzeigen", null, (_, _) =>
+        {
+            Log.Write("Testmeldung angefordert.");
+            _tray.ShowBalloonTip(10000, "MausAkku – Testmeldung",
+                "Wenn du das siehst, kommen auch die Akku-Warnungen bei dir an.", ToolTipIcon.Info);
+        });
 
         _autostartItem.Click += (_, _) => ToggleAutostart();
         menu.Items.Add(_autostartItem);
@@ -143,7 +154,7 @@ internal sealed class TrayApp : ApplicationContext
                     _fullNotified = true;
                     Log.Write($"Voraussichtlich voll geladen nach {Duration(elapsed)}.");
                     if (_settings.Notifications)
-                        _tray.ShowBalloonTip(10000, "Maus voll geladen",
+                        Notify("Maus voll geladen",
                             "Die Maus ist voraussichtlich voll geladen – du kannst sie jetzt abstecken.", ToolTipIcon.Info);
                 }
             }
@@ -153,17 +164,23 @@ internal sealed class TrayApp : ApplicationContext
                          + (_levelBeforeCharge is int before ? $" (vorher {before} %)" : "");
             }
             _warned = _criticalWarned = false;
+            _lastWarnUtc = DateTime.MinValue;
         }
         else if (!s.ReceiverPresent)
         {
             icon = "aus";
             status = "Nicht verbunden – Empfänger nicht gefunden";
         }
+        else if (fresh && s.LevelUnknown)
+        {
+            icon = s.Battery is int lastKnown ? LevelIconName(lastKnown) : "100";
+            status = "Maus an – Akkustand wird gerade ermittelt …";
+        }
         else if (fresh && s.Battery is int level)
         {
             icon = LevelIconName(level);
-            status = level == 100 && s.StatusByte == 1
-                ? "Maus an – voll geladen (100 %)"
+            status = s.StatusByte == 1
+                ? $"Maus an – Akku {level} % (nach dem Laden, Wert pendelt sich noch ein)"
                 : $"Maus an – Akku {level} %";
             CheckLowBattery(level);
         }
@@ -211,18 +228,28 @@ internal sealed class TrayApp : ApplicationContext
         if (!_settings.Notifications)
             return;
 
-        if (level <= _settings.CriticalPercent && !_criticalWarned)
+        bool repeatDue = DateTime.UtcNow - _lastWarnUtc >= WarnRepeat;
+
+        if (level <= _settings.CriticalPercent && (!_criticalWarned || repeatDue))
         {
             _criticalWarned = _warned = true;
-            _tray.ShowBalloonTip(10000, "Maus-Akku fast leer!",
+            Notify("Maus-Akku fast leer!",
                 $"Nur noch {level} %. Bitte die Maus jetzt zum Laden anstecken.", ToolTipIcon.Error);
         }
-        else if (level <= _settings.WarnPercent && !_warned)
+        else if (level <= _settings.WarnPercent && (!_warned || repeatDue))
         {
             _warned = true;
-            _tray.ShowBalloonTip(10000, "Maus-Akku schwach",
+            Notify("Maus-Akku schwach",
                 $"Noch {level} % – die Maus gehört zum Laden angesteckt.", ToolTipIcon.Warning);
         }
+    }
+
+    /// <summary>Zeigt eine Windows-Meldung und schreibt sie ins Log.</summary>
+    private void Notify(string title, string text, ToolTipIcon kind)
+    {
+        _lastWarnUtc = DateTime.UtcNow;
+        Log.Write($"Meldung angezeigt: {title} – {text}");
+        _tray.ShowBalloonTip(10000, title, text, kind);
     }
 
     private static string LevelIconName(int level)

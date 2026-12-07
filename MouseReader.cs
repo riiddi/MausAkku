@@ -9,7 +9,8 @@ internal readonly record struct MouseSnapshot(
     bool CablePresent,      // Maus hängt per USB-Kabel am PC (= lädt)
     int? Battery,           // zuletzt gemeldeter Akkustand in %
     DateTime? LastReportUtc, // Zeitpunkt der letzten Akkumeldung
-    int? StatusByte          // 4. Byte der Meldung: 01 = Maus meldet "voll geladen"
+    int? StatusByte,         // 4. Byte der Meldung: 01 = Wert nach dem Laden noch nicht eingependelt
+    bool LevelUnknown        // Maus meldet 0 % mit Statusbyte 01 = Akkustand wird gerade ermittelt
 );
 
 /// <summary>
@@ -50,6 +51,7 @@ internal sealed class MouseReader : IDisposable
     private volatile int _pollSeconds = 60;
     private DateTime _lastHeartbeatUtc = DateTime.MinValue;
     private int? _lastStatusByte;
+    private bool _levelUnknown;
     private static readonly TimeSpan HeartbeatInterval = TimeSpan.FromMinutes(30);
 
     public int PollSeconds
@@ -63,7 +65,7 @@ internal sealed class MouseReader : IDisposable
         get
         {
             lock (_sync)
-                return new MouseSnapshot(_receiver, _cable, _battery, _lastReportUtc, _lastStatusByte);
+                return new MouseSnapshot(_receiver, _cable, _battery, _lastReportUtc, _lastStatusByte, _levelUnknown);
         }
     }
 
@@ -255,11 +257,29 @@ internal sealed class MouseReader : IDisposable
         if (logRaw)
             Log.Write($"Empfangen PID 0x{device.ProductID:X4} ({buffer.Length} Byte): {Hex(buffer, 16)}");
 
+        // 06 FB 00 01 ...  -> Maus ermittelt den Akkustand gerade (kommt nach dem Anstecken/Laden vor)
+        if (buffer.Length >= 4 && buffer[0] == 0x06 && buffer[1] == 0xFB && buffer[2] == 0 && buffer[3] == 1)
+        {
+            bool first;
+            lock (_sync)
+            {
+                first = !_levelUnknown;
+                _levelUnknown = true;
+                _lastStatusByte = 1;
+                _lastReportUtc = DateTime.UtcNow;
+            }
+            if (first)
+                Log.Write($"Maus ermittelt den Akkustand (Roh: {Hex(buffer, 8)})");
+            return;
+        }
+
         // 06 FB <Akku %> ...
         if (buffer.Length >= 3 && buffer[0] == 0x06 && buffer[1] == 0xFB && buffer[2] is >= 1 and <= 100)
         {
+            lock (_sync)
+                _levelUnknown = false;
             int level = buffer[2];
-            int? statusByte = buffer.Length >= 4 ? buffer[3] : null;   // Bedeutung noch unklar (00 / 01 = voll?)
+            int? statusByte = buffer.Length >= 4 ? buffer[3] : null;   // 01 = Wert nach dem Laden noch nicht eingependelt
             bool changed, statusChanged, heartbeat;
             lock (_sync)
             {

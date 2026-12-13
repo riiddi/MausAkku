@@ -19,7 +19,6 @@ internal sealed class TrayApp : ApplicationContext
     private readonly ToolStripMenuItem _autostartItem = new("Mit Windows starten (Autostart)");
     private readonly ToolStripMenuItem _notifyItem = new("Warnmeldungen anzeigen");
     private readonly ToolStripMenuItem _warnMenu = new("Warnen bei Akkustand");
-    private readonly ToolStripMenuItem _pollMenu = new("Abfrage-Intervall");
 
     private DateTime? _chargeStartUtc;
     private int? _levelBeforeCharge;
@@ -59,20 +58,6 @@ internal sealed class TrayApp : ApplicationContext
         }
         menu.Items.Add(_warnMenu);
 
-        foreach (var (label, seconds) in new[] { ("30 Sekunden", 30), ("1 Minute", 60), ("2 Minuten", 120), ("5 Minuten", 300) })
-        {
-            var item = new ToolStripMenuItem(label) { Tag = seconds };
-            item.Click += (_, _) =>
-            {
-                _settings.PollSeconds = seconds;
-                _settings.Save();
-                _reader.PollSeconds = seconds;
-                UpdateMenuChecks();
-            };
-            _pollMenu.DropDownItems.Add(item);
-        }
-        menu.Items.Add(_pollMenu);
-
         _notifyItem.Click += (_, _) =>
         {
             _settings.Notifications = !_settings.Notifications;
@@ -109,7 +94,6 @@ internal sealed class TrayApp : ApplicationContext
                 _tray.ShowBalloonTip(3000, "Glorious Model D 2 Wireless", _currentStatus, ToolTipIcon.None);
         };
 
-        _reader.PollSeconds = _settings.PollSeconds;
         _reader.Start();
 
         _uiTimer.Tick += (_, _) => UpdateUi();
@@ -126,7 +110,7 @@ internal sealed class TrayApp : ApplicationContext
     private void UpdateUi()
     {
         var s = _reader.Snapshot;
-        var offlineAfter = TimeSpan.FromSeconds(Math.Max(180, _settings.PollSeconds * 3));
+        var offlineAfter = TimeSpan.FromMinutes(3);
         bool fresh = s.LastReportUtc is DateTime t && DateTime.UtcNow - t < offlineAfter;
 
         string icon;
@@ -374,8 +358,6 @@ internal sealed class TrayApp : ApplicationContext
         _notifyItem.Checked = _settings.Notifications;
         foreach (ToolStripMenuItem item in _warnMenu.DropDownItems)
             item.Checked = item.Tag is int p && p == _settings.WarnPercent;
-        foreach (ToolStripMenuItem item in _pollMenu.DropDownItems)
-            item.Checked = item.Tag is int s && s == _settings.PollSeconds;
     }
 
     private static bool SafeAutostart()

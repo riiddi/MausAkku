@@ -21,10 +21,11 @@ Das Symbol ist eine hochkant stehende Maus, die sich je nach Akkustand von unten
 * Bei **15 %** (einstellbar) kommt eine Windows-Meldung „Maus-Akku schwach – die Maus gehört zum Laden angesteckt“, bei **5 %** eine zweite Warnung.
 * Das Symbol passt sich automatisch an helle oder dunkle Taskleiste an.
 
+**Ab Version 1.5 nur zuhören:** Die App liest nur die Akkumeldungen, die die Maus von selbst etwa jede Minute schickt. Sie fragt nur nach, wenn 5 Minuten lang nichts kommt (danach immer seltener, höchstens alle 30 Minuten), oder wenn du „Jetzt aktualisieren“ klickst.
+
 **Rechtsklick-Menü:**
 * Jetzt aktualisieren
 * Warnen bei Akkustand (10 / 15 / 20 / 25 / 30 %)
-* Abfrage-Intervall (30 s bis 5 min)
 * Warnmeldungen anzeigen (an/aus)
 * **Mit Windows starten (Autostart)** – Häkchen setzen = in den Autostart, nochmal klicken = wieder raus
 * Diagnose-Log öffnen

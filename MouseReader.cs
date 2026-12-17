@@ -45,12 +45,8 @@ internal sealed class MouseReader : IDisposable
     private DateTime? _lastReportUtc;
     private DateTime _lastRequestUtc = DateTime.MinValue;
     private bool _forceRequest;          // nur über "Jetzt aktualisieren"
-    private readonly DateTime _startUtc = DateTime.UtcNow;
-    private TimeSpan _fallbackWait = FallbackFirst;
-    // v1.5 "Nur zuhören": Die Maus meldet ihren Akkustand von selbst (ca. jede Minute).
-    // Nachgefragt wird nur, wenn 5 min lang nichts kam – danach mit wachsendem Abstand (max. 30 min).
-    private static readonly TimeSpan FallbackFirst = TimeSpan.FromMinutes(5);
-    private static readonly TimeSpan FallbackMax = TimeSpan.FromMinutes(30);
+    // v1.6 "Nur zuhören": Die Maus meldet ihren Akkustand von selbst, solange sie benutzt wird.
+    // Die App schickt von sich aus keine Anfragen mehr – nur noch über "Jetzt aktualisieren".
     private string _lastLayout = "";
     private int _rawLogBudget = 40;
     private int _requestLogBudget = 3;
@@ -98,25 +94,15 @@ internal sealed class MouseReader : IDisposable
             {
                 var featureInterfaces = Rescan();
 
-                bool due, forced = false;
+                bool due;
                 lock (_sync)
                 {
-                    var now = DateTime.UtcNow;
-                    var lastHeard = _lastReportUtc ?? _startUtc;
-                    bool silent = _receiver && now - lastHeard >= _fallbackWait && now - _lastRequestUtc >= _fallbackWait;
-                    forced = _forceRequest;
-                    due = forced || silent;
+                    due = _forceRequest;
                     if (due)
                     {
                         _forceRequest = false;
-                        _lastRequestUtc = now;
-                        if (!forced)
-                        {
-                            Log.Write($"Seit {(int)(now - lastHeard).TotalMinutes} min keine Meldung der Maus – frage einmal nach.");
-                            _fallbackWait = TimeSpan.FromTicks(Math.Min(FallbackMax.Ticks, _fallbackWait.Ticks * 2));
-                        }
-                        else
-                            Log.Write("Manuelle Aktualisierung – frage einmal nach.");
+                        _lastRequestUtc = DateTime.UtcNow;
+                        Log.Write("Jetzt aktualisieren – frage einmal nach.");
                     }
                 }
 
@@ -183,7 +169,6 @@ internal sealed class MouseReader : IDisposable
             {
                 _rawLogBudget = 40;
                 _requestLogBudget = 3;
-                _forceRequest = true;
             }
         }
 
@@ -282,7 +267,6 @@ internal sealed class MouseReader : IDisposable
                 _levelUnknown = true;
                 _lastStatusByte = 1;
                 _lastReportUtc = DateTime.UtcNow;
-                _fallbackWait = FallbackFirst;
             }
             if (first)
                 Log.Write($"Maus ermittelt den Akkustand (Roh: {Hex(buffer, 8)})");
@@ -308,7 +292,6 @@ internal sealed class MouseReader : IDisposable
                 _battery = level;
                 _lastStatusByte = statusByte;
                 _lastReportUtc = now;
-                _fallbackWait = FallbackFirst;
             }
             string raw = Hex(buffer, 8);
             if (changed)
